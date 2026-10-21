@@ -1,0 +1,233 @@
+#include "config_serial.h"
+
+#include <ctype.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <Arduino_JSON.h>
+
+#include "ble_peer.h"
+#include "keys.h"
+
+namespace ConfigSerial
+{
+
+  namespace
+  {
+
+    const char *sProduct = "";
+    const char *sVersion = "";
+
+    String sRxLine;
+
+    // 最近一次收到串口数据的时间，用于"上位机正在配置时不睡眠"的判断。
+    // sHasRx 区分"从未收到数据"与"刚开机"，前者返回一个极大年龄。
+    uint32_t sLastRxMs = 0;
+    bool sHasRx = false;
+
+    void replyKeys(const char *cmd, const Keys::Mapping *keys, uint8_t count)
+    {
+      JSONVar root;
+      root["ok"] = true;
+      root["cmd"] = cmd;
+
+      JSONVar arr;
+      for (uint8_t i = 0; i < count; i++)
+      {
+        JSONVar item;
+        item["key"] = i + 1;
+        item["cc"] = keys[i].cc;
+        item["value"] = keys[i].value;
+        item["channel"] = keys[i].channel;
+        arr[i] = item;
+      }
+      root["keys"] = arr;
+
+      Serial.println(JSON.stringify(root));
+    }
+
+    void replyError(const char *cmd, const char *error)
+    {
+      JSONVar root;
+      root["ok"] = false;
+      root["cmd"] = cmd;
+      root["error"] = error;
+      Serial.println(JSON.stringify(root));
+    }
+
+    void handleCommand(const String &line)
+    {
+      JSONVar req = JSON.parse(line);
+      if (JSON.typeof(req) != "object")
+      {
+        replyError("", "invalid json");
+        return;
+      }
+
+      const char *cmd = (const char *)req["cmd"];
+      if (cmd == nullptr)
+      {
+        replyError("", "missing cmd");
+        return;
+      }
+
+      const uint8_t count = Keys::count();
+
+      if (strcmp(cmd, "ping") == 0)
+      {
+        JSONVar root;
+        root["ok"] = true;
+        root["cmd"] = "ping";
+        root["product"] = sProduct;
+        root["version"] = sVersion;
+        Serial.println(JSON.stringify(root));
+        return;
+      }
+
+      if (strcmp(cmd, "get") == 0)
+      {
+        Keys::Mapping tmp[Keys::kMaxCount];
+        if (!Keys::readStored(tmp))
+        {
+          for (uint8_t i = 0; i < count; i++)
+            tmp[i] = Keys::mapping(i);
+        }
+        replyKeys("get", tmp, count);
+        return;
+      }
+
+      if (strcmp(cmd, "set") == 0)
+      {
+        if (!req.hasOwnProperty("key") || !req.hasOwnProperty("cc") || !req.hasOwnProperty("value") || !req.hasOwnProperty("channel"))
+        {
+          replyError("set", "need key,cc,value,channel");
+          return;
+        }
+
+        const int key = (int)req["key"];
+        const int cc = (int)req["cc"];
+        const int value = (int)req["value"];
+        const int channel = (int)req["channel"];
+
+        if (key < 1 || key > count || cc < 0 || cc > 127 || value < 0 ||
+            (value > 127 && value != Keys::kToggleValue) || channel < 1 || channel > 16)
+        {
+          replyError("set", "out of range");
+          return;
+        }
+
+        Keys::Mapping tmp[Keys::kMaxCount];
+        if (!Keys::readStored(tmp))
+        {
+          for (uint8_t i = 0; i < count; i++)
+            tmp[i] = Keys::mapping(i);
+        }
+        tmp[key - 1].cc = (uint8_t)cc;
+        tmp[key - 1].value = (uint8_t)value;
+        tmp[key - 1].channel = (uint8_t)channel;
+        Keys::writeStored(tmp);
+
+        Serial.printf("[配置] KEY%d 已写入 NVS，重启后生效\n", key);
+        replyKeys("set", tmp, count); // 回显整表，上位机无需再 get
+        return;
+      }
+
+      if (strcmp(cmd, "reset") == 0)
+      {
+        Keys::resetStored();
+        Serial.println("[配置] 已恢复默认，重启后生效");
+
+        Keys::Mapping tmp[Keys::kMaxCount];
+        Keys::readStored(tmp);
+        replyKeys("reset", tmp, count);
+        return;
+      }
+
+      // 清除已学习的 BLE 对端地址（NVS 命名空间 blecfg / 键 addr）。
+      // 需要先回包，再重启让“按名称搜索”生效。
+      if (strcmp(cmd, "factory") == 0)
+      {
+        BlePeer::clearAddress();
+        Serial.println("[配置] 已清除学习地址，即将重启");
+
+        JSONVar root;
+        root["ok"] = true;
+        root["cmd"] = "factory";
+        Serial.println(JSON.stringify(root));
+        Serial.flush();
+        delay(100);
+        ESP.restart();
+        return;
+      }
+
+      // 纯重启：不清除任何 NVS 数据。上位机 set 写完后调用，让新配置立即生效。
+      // 与 factory 的区别：factory 会清已学习地址，reboot 只重启。
+      if (strcmp(cmd, "reboot") == 0)
+      {
+        JSONVar root;
+        root["ok"] = true;
+        root["cmd"] = "reboot";
+        Serial.println(JSON.stringify(root));
+        Serial.flush();
+        delay(100);
+        ESP.restart();
+        return;
+      }
+
+      replyError(cmd, "unknown cmd");
+    }
+
+  } // namespace
+
+  void begin(const char *product, const char *version)
+  {
+    sProduct = product;
+    sVersion = version;
+
+    // __DATE__ 形如 "Dec  1 2026"，转成 ISO 格式 "2026-12-01" 更易读
+    static const char kMonths[] = "JanFebMarAprMayJunJulAugSepOctNovDec";
+    const char *d = __DATE__;
+    char mon[4] = {d[0], d[1], d[2], 0};
+    const char *p = strstr(kMonths, mon);
+    const int month = p ? static_cast<int>(p - kMonths) / 3 + 1 : 0;
+    const int day = atoi(d + 4);
+    const int year = atoi(d + 7);
+
+    Serial.printf(
+        "[固件] %s %s (built at %04d-%02d-%02d %s)\n",
+        sProduct, sVersion, year, month, day, __TIME__);
+  }
+
+  void poll()
+  {
+    if (Serial.available())
+    {
+      sHasRx = true;
+      sLastRxMs = millis();
+    }
+    while (Serial.available())
+    {
+      const char c = (char)Serial.read();
+      if (c == '\n')
+      {
+        if (sRxLine.length() > 0)
+        {
+          handleCommand(sRxLine);
+        }
+        sRxLine = "";
+      }
+      else if (c != '\r' && sRxLine.length() < 256)
+      {
+        sRxLine += c;
+      }
+    }
+  }
+
+  // 距最近一次收到串口数据的毫秒数；从未收到过返回 0xFFFFFFFF。
+  // 上位机靠它判断"设备正在被配置"不进入空闲睡眠。
+  uint32_t lastRxAgeMs()
+  {
+    return sHasRx ? (millis() - sLastRxMs) : 0xFFFFFFFFu;
+  }
+
+} // namespace ConfigSerial
