@@ -15,17 +15,14 @@
 //   - NimBLEScan::start()：2.x 的 duration 单位由秒改为毫秒，start(1) -> start(1000)
 //   - 客户端回调签名：onDisconnect 增加 int reason；onPassKeyRequest() -> onPassKeyDisplay()
 //   - setPower(level) -> setPowerLevel(level)
-//   - 扫描日志：Advertised Device found / Scanning 等高频日志改为 BLEMIDI_SCAN_DEBUG 开关控制，默认关闭
+//   - 扫描日志：Advertised Device found / Scanning 等高频日志改为 ScanLog 运行时开关控制，默认关闭
+//     （由上位机日志区按钮通过串口命令切换，不再需要重刷固件）
 //
 // 其余逻辑与上游保持一致。
 
-// 扫描过程日志开关：成品默认关闭，避免每轮扫描刷屏；排障时改成 1 重新编译。
-// 连接成功 / 连接失败 / 达到上限等关键事件不受此开关影响，始终输出。
-#ifndef BLEMIDI_SCAN_DEBUG
-#define BLEMIDI_SCAN_DEBUG 0
-#endif
-
 #pragma once
+
+#include "scan_log.h"
 
 /*
 #############################################
@@ -216,15 +213,17 @@ protected:
   {
     if (enableConnection) // not begin() or end()
     {
-#if BLEMIDI_SCAN_DEBUG
-      Serial.print("Advertised Device found: ");
-      Serial.println(advertisedDevice->toString().c_str());
-#endif
+      if (ScanLog::enabled())
+      {
+        Serial.print("Advertised Device found: ");
+        Serial.println(advertisedDevice->toString().c_str());
+      }
       if (advertisedDevice->isAdvertisingService(NimBLEUUID(SERVICE_UUID)))
       {
-#if BLEMIDI_SCAN_DEBUG
-        Serial.println("Found MIDI Service");
-#endif
+        if (ScanLog::enabled())
+        {
+          Serial.println("Found MIDI Service");
+        }
         if (!specificTarget || (advertisedDevice->getName() == nameTarget.c_str() || advertisedDevice->getAddress().toString() == nameTarget))
         {
           /** Ready to connect now */
@@ -236,9 +235,10 @@ protected:
         }
         else
         {
-#if BLEMIDI_SCAN_DEBUG
-          Serial.println("Name error");
-#endif
+          if (ScanLog::enabled())
+          {
+            Serial.println("Name error");
+          }
         }
       }
       else
@@ -462,9 +462,10 @@ bool BLEMIDI_Client_ESP32::begin(const char *deviceName, BLEMIDI_Transport<class
     strDeviceName = BLEMIDI_CLIENT_NAME_PREFIX + strDeviceName + BLEMIDI_CLIENT_NAME_SUBFIX;
 #endif
   }
-#if BLEMIDI_SCAN_DEBUG
-  Serial.println(strDeviceName.c_str()); // 本机 BLE 名称（前缀 C-），排障用
-#endif
+  if (ScanLog::enabled())
+  {
+    Serial.println(strDeviceName.c_str()); // 本机 BLE 名称（前缀 C-），排障用
+  }
 
   NimBLEDevice::init(strDeviceName);
 
@@ -534,9 +535,10 @@ void BLEMIDI_Client_ESP32::scan()
     pBLEScan->setWindow(500);
     pBLEScan->setActiveScan(true);
 
-#if BLEMIDI_SCAN_DEBUG
-    Serial.println("Scanning...");
-#endif
+    if (ScanLog::enabled())
+    {
+      Serial.println("Scanning...");
+    }
     pBLEScan->start(1000); // NimBLE 2.x: duration 单位为毫秒（1s），1.x 时这里写 1 表示 1 秒
   }
 };

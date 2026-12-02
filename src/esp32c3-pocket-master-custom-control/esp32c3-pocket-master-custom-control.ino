@@ -23,11 +23,13 @@
 //     {"cmd":"get"}                                        读配置
 //     {"cmd":"set","key":1,"cc":24,"value":0,"channel":1}  改单键（key=1..8, cc=0..127, value=0..127 或 255=切换, channel=1..16）
 //     {"cmd":"reset"}                                      恢复默认
+//     {"cmd":"verbose","on":true}                          开关 BLE 扫描详细日志（无需重启/重刷）
 //     {"cmd":"factory"}                                    清除已学习 BLE 地址并重启（按键配置不变）
-//     {"cmd":"reboot"}                                      纯重启，让新写入的配置生效（不清 NVS）
+//     {"cmd":"reboot"}                                     纯重启，让新写入的配置生效（不清 NVS）
 //   设备 -> 上位机
-//     {"ok":true,"cmd":"ping","product":"pocket-master-custom-control","version":"v0.1.0"}
+//     {"ok":true,"cmd":"ping","product":"pocket-master-custom-control","version":"v0.1.0","verbose":false}
 //     {"ok":true,"cmd":"get","keys":[{"key":1,"cc":24,"value":0,"channel":1}, ...]}
+//     {"ok":true,"cmd":"verbose","on":true}
 //     {"ok":true,"cmd":"factory"}                          回包后设备立即重启
 //     {"ok":true,"cmd":"reboot"}                           回包后设备立即重启
 //     {"ok":false,"cmd":"set","error":"out of range"}
@@ -39,21 +41,21 @@
 #include <BLEMIDI_Transport.h>
 #include <driver/gpio.h>
 
-#include "ble_midi_client.h" // 库 BLE-MIDI 的客户端传输本地副本，已适配 NimBLE 2.x（不改动第三方库文件）
-#include "ble_app.h"
-#include "led.h"
-#include "keys.h"
-#include "power.h"
-#include "config_serial.h"
-#include "ble_peer.h" // BLE 对端地址学习/持久化 + ERASE_PIN 长按清除
+#include "ble_midi_client.h" // BLE-MIDI 客户端本地副本，适配 NimBLE 2.x；扫描/连接逻辑与详细日志开关
+#include "ble_app.h"         // BLE 连接状态、地址学习、回连超时、空闲睡眠的胶水逻辑
+#include "led.h"             // 三颗 LED 的闪烁/熄灭控制（高电平点亮）
+#include "keys.h"            // 按键映射（CC/值/通道）、去抖与长按连发
+#include "power.h"           // 电池电压换算、充电检测与空闲浅睡眠
+#include "config_serial.h"   // USB 串口通信 JSON 配置协议：ping/get/set/reset/verbose/factory/reboot
+#include "ble_peer.h"        // 已学习 BLE 对端地址的 NVS 持久化，以及 ERASE_PIN 长按清除
 
 // ============================ 灵活配置 ============================
 
+#define CONFIG_PRODUCT "pocket-master-custom-control"
+#define CONFIG_VERSION "v0.1.1"
+#define CONFIG_AUTHOR "Leo DENG"
 #define POCKET_MASTER_BLE "Pocket Master BLE" // device broadcast name, do not change!
 #define PEER_FALLBACK_MS 30000                // 按地址回连的超时；超时退回按名称搜索
-
-#define CONFIG_PRODUCT "pocket-master-custom-control"
-#define CONFIG_VERSION "v0.1.0"
 
 #define KEY_COUNT 8
 #define KEY1_PIN GPIO_NUM_7
@@ -75,9 +77,9 @@
 #define BATTERY_ADC_PIN GPIO_NUM_2
 #define BATTERY_ADC_RESISTOR_V 820 // 分压上臂电阻（靠 Vbat），单位 KΩ
 #define BATTERY_ADC_RESISTOR_G 820 // 分压下臂电阻（靠 GND），单位 KΩ
-#define BATTERY_REPORT_MS 30000 // 电量测量间隔，30s 一次
-#define IDLE_SLEEP_MS 1800000   // 30 分钟无操作后进入浅睡眠（仅限电池供电）
-#define SERIAL_ACTIVE_MS 6000   // 最近 6s 串口有数据即视为“上位机正在配置”，不睡眠（上位机心跳 2s 一次）
+#define BATTERY_REPORT_MS 30000    // 电量测量间隔，30s 一次
+#define IDLE_SLEEP_MS 1800000      // 30 分钟无操作后进入浅睡眠（仅限电池供电）
+#define SERIAL_ACTIVE_MS 6000      // 最近 6s 串口有数据即视为“上位机正在配置”，不睡眠（上位机心跳 2s 一次）
 
 #define LED_COUNT 3
 #define BATTERY_LED_INDEX 0            // ledPins 低电量检测
@@ -160,7 +162,7 @@ void setup()
 
   BleApp::begin(sendMidiCc, CONNECTION_LED_INDEX, keyPins, KEY_COUNT, PEER_FALLBACK_MS);
 
-  ConfigSerial::begin(CONFIG_PRODUCT, CONFIG_VERSION);
+  ConfigSerial::begin(CONFIG_PRODUCT, CONFIG_VERSION, CONFIG_AUTHOR);
 
   // 清除引脚（替代原先库里的 BLEMIDI.configErasePin()）
   BlePeer::setErasePin(ERASE_PIN, ERASE_HOLD_MS);

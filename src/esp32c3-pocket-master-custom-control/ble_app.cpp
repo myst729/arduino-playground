@@ -19,7 +19,7 @@ namespace BleApp
     bool sConnected = false;
     bool (*sSendCc)(uint8_t, uint8_t, uint8_t) = nullptr;
 
-    uint8_t sConnectionLedIndex = 0;
+    uint8_t sConnectionLedIndex = 2;
     const uint8_t *sWakePins = nullptr;
     uint8_t sWakeCount = 0;
 

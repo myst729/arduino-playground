@@ -8,6 +8,7 @@
 
 #include "ble_peer.h"
 #include "keys.h"
+#include "scan_log.h"
 
 namespace ConfigSerial
 {
@@ -17,6 +18,7 @@ namespace ConfigSerial
 
     const char *sProduct = "";
     const char *sVersion = "";
+    const char *sAuthor = "";
 
     String sRxLine;
 
@@ -80,6 +82,8 @@ namespace ConfigSerial
         root["cmd"] = "ping";
         root["product"] = sProduct;
         root["version"] = sVersion;
+        root["author"] = sAuthor;
+        root["verbose"] = ScanLog::enabled();
         Serial.println(JSON.stringify(root));
         return;
       }
@@ -143,6 +147,27 @@ namespace ConfigSerial
         return;
       }
 
+      // 运行时切换 BLE 扫描过程详细日志，无需重刷固件。
+      // 只影响高频扫描日志；连接/失败等关键事件始终输出。
+      if (strcmp(cmd, "verbose") == 0)
+      {
+        if (!req.hasOwnProperty("on"))
+        {
+          replyError("verbose", "need on");
+          return;
+        }
+        const bool on = (bool)req["on"];
+        ScanLog::setEnabled(on);
+        Serial.printf("[配置] 扫描详细日志已%s\n", on ? "打开" : "关闭");
+
+        JSONVar root;
+        root["ok"] = true;
+        root["cmd"] = "verbose";
+        root["on"] = on;
+        Serial.println(JSON.stringify(root));
+        return;
+      }
+
       // 清除已学习的 BLE 对端地址（NVS 命名空间 blecfg / 键 addr）。
       // 需要先回包，再重启让“按名称搜索”生效。
       if (strcmp(cmd, "factory") == 0)
@@ -179,10 +204,11 @@ namespace ConfigSerial
 
   } // namespace
 
-  void begin(const char *product, const char *version)
+  void begin(const char *product, const char *version, const char *author)
   {
     sProduct = product;
     sVersion = version;
+    sAuthor = author;
 
     // __DATE__ 形如 "Dec  1 2026"，转成 ISO 格式 "2026-12-01" 更易读
     static const char kMonths[] = "JanFebMarAprMayJunJulAugSepOctNovDec";
@@ -194,8 +220,8 @@ namespace ConfigSerial
     const int year = atoi(d + 7);
 
     Serial.printf(
-        "[固件] %s %s (built at %04d-%02d-%02d %s)\n",
-        sProduct, sVersion, year, month, day, __TIME__);
+        "[固件] %s %s by %s (built at %04d-%02d-%02d %s)\n",
+        sProduct, sVersion, sAuthor, year, month, day, __TIME__);
   }
 
   void poll()

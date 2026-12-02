@@ -10,9 +10,9 @@
 namespace ConfigSerial
 {
 
-  // product / version 用于 ping 应答，供上位机识别本设备；
+  // product / version / author 用于 ping 应答，供上位机识别本设备；
   // begin() 同时在串口打印一行版本信息（含编译时间），便于排查固件版本。
-  void begin(const char *product, const char *version);
+  void begin(const char *product, const char *version, const char *author);
 
   // 每轮 loop() 调用一次：读取串口数据并按协议处理
   void poll();
