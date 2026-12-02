@@ -131,7 +131,7 @@ namespace ConfigSerial
         tmp[key - 1].channel = (uint8_t)channel;
         Keys::writeStored(tmp);
 
-        Serial.printf("[配置] KEY%d 已写入 NVS，重启后生效\n", key);
+        Serial.printf("[配置] KEY%d 已写入 NVS\n", key);
         replyKeys("set", tmp, count); // 回显整表，上位机无需再 get
         return;
       }
@@ -139,7 +139,7 @@ namespace ConfigSerial
       if (strcmp(cmd, "reset") == 0)
       {
         Keys::resetStored();
-        Serial.println("[配置] 已恢复默认，重启后生效");
+        Serial.println("[配置] 已恢复默认配置（写入 NVS）");
 
         Keys::Mapping tmp[Keys::kMaxCount];
         Keys::readStored(tmp);
@@ -147,8 +147,25 @@ namespace ConfigSerial
         return;
       }
 
+      // 把刚写入 NVS 的按键表重新载入运行时表，无需重启、串口不断连。
+      if (strcmp(cmd, "reload") == 0)
+      {
+        if (!Keys::reload())
+        {
+          replyError("reload", "no stored config");
+          return;
+        }
+        Serial.println("[配置] 已从 NVS 重新载入按键配置，立即生效");
+
+        JSONVar root;
+        root["ok"] = true;
+        root["cmd"] = "reload";
+        Serial.println(JSON.stringify(root));
+        return;
+      }
+
       // 运行时切换 BLE 扫描过程详细日志，无需重刷固件。
-      // 只影响高频扫描日志；连接/失败等关键事件始终输出。
+      // 只影响高频扫描日志；配对/失败等关键事件始终输出。
       if (strcmp(cmd, "verbose") == 0)
       {
         if (!req.hasOwnProperty("on"))
@@ -168,12 +185,29 @@ namespace ConfigSerial
         return;
       }
 
-      // 清除已学习的 BLE 对端地址（NVS 命名空间 blecfg / 键 addr）。
-      // 需要先回包，再重启让“按名称搜索”生效。
-      if (strcmp(cmd, "factory") == 0)
+      // 忘记对端：只清除已学习的 BLE 地址（NVS 命名空间 blecfg / 键 addr），
+      // 按键配置不动。先回包再重启，让“按名称搜索”生效。
+      if (strcmp(cmd, "forget") == 0)
       {
         BlePeer::clearAddress();
         Serial.println("[配置] 已清除学习地址，即将重启");
+
+        JSONVar root;
+        root["ok"] = true;
+        root["cmd"] = "forget";
+        Serial.println(JSON.stringify(root));
+        Serial.flush();
+        delay(100);
+        ESP.restart();
+        return;
+      }
+
+      // 恢复出厂：清除已学习地址 + 把默认按键表写回 NVS，重启后全部生效。
+      if (strcmp(cmd, "factory") == 0)
+      {
+        BlePeer::clearAddress();
+        Keys::resetStored();
+        Serial.println("[配置] 已恢复出厂设置（清除学习地址 + 默认按键表），即将重启");
 
         JSONVar root;
         root["ok"] = true;
@@ -185,8 +219,8 @@ namespace ConfigSerial
         return;
       }
 
-      // 纯重启：不清除任何 NVS 数据。上位机 set 写完后调用，让新配置立即生效。
-      // 与 factory 的区别：factory 会清已学习地址，reboot 只重启。
+      // 纯重启：不清除任何 NVS 数据。按键配置改由 reload 即时生效，
+      // reboot 保留用于需要完整重启的场景（不清学习地址、不重置按键配置）。
       if (strcmp(cmd, "reboot") == 0)
       {
         JSONVar root;

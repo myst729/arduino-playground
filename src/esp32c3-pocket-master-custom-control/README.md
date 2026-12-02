@@ -1,6 +1,6 @@
 # ESP32-C3 Pocket Master 自定义控制端固件
 
-跑在合宙 AirM2M ESP32-C3 核心板上的 BLE-MIDI 客户端：主动连接 `Pocket Master BLE`，把 8 个按键映射为可配置的 MIDI CC，通过 USB 串口接收行式 JSON 配置。本 README 说明如何在 Arduino IDE 里从零搭建环境、编译烧录，以及烧录后怎么确认它在正常工作。
+跑在合宙 AirM2M ESP32-C3 核心板上的 BLE-MIDI 客户端：主动配对 `Pocket Master BLE`，把 8 个按键映射为可配置的 MIDI CC，通过 USB 串口接收行式 JSON 配置。本 README 说明如何在 Arduino IDE 里从零搭建环境、编译烧录，以及烧录后怎么确认它在正常工作。
 
 - 上位机在线地址：[https://myst729.github.io/pocket-master-custom-control/](https://myst729.github.io/pocket-master-custom-control/)
 
@@ -29,7 +29,7 @@
 | ERASE                            | 5                | 长按 3 秒清除已学习的 BLE 对端地址           |
 | 电池分压 ADC                     | 2                | 分压比由 `BATTERY_ADC_RESISTOR_V/G` 配置     |
 | 充电检测（MCP73831 STAT）        | 4                | 低电平表示正在充电                           |
-| 低电量 LED / 充电 LED / 连接 LED | 0 / 1 / 12       | 高电平点亮；正常状态时熄灭，需要关注时才闪烁 |
+| 低电量 LED / 充电 LED / 配对 LED | 0 / 1 / 12       | 高电平点亮；正常状态时熄灭，需要关注时才闪烁 |
 
 如果你的按键、LED 或分压电阻和上面不一致，直接改 `esp32c3-pocket-master-custom-control.ino` 顶部的宏后重新编译烧录，其他模块不用动。
 
@@ -64,7 +64,7 @@
 - **是 `Arduino_JSON`，不是 `ArduinoJson`**（bblanchon 那个）。包名写错会导致 `#include <Arduino_JSON.h>` 找不到。
 - **不要删除或改写项目目录里的 `ble_midi_client.h`**。BLE-MIDI 2.2 自带的 ESP32 客户端头是按 NimBLE 1.x API 写的，和 NimBLE 2.x 不兼容；这个本地副本已适配 2.6.0，并由 `.ino` 直接引用，不修改已安装的库文件。如果以后升级 NimBLE 大版本，可能需要按同样方式重新适配这个副本。
 
-扫描过程日志默认关闭（避免刷屏）。排障时**不用重刷固件**：打开上位机日志区、点"清空"左侧的"详细日志"按钮即可切换；也可以手动发 `{"cmd":"verbose","on":true}`。这个开关只控制 BLE 扫描高频日志，连接成功 / 失败等关键事件始终输出。如需改开机默认值，仍可在编译期定义 `BLEMIDI_SCAN_DEBUG=1`（运行时仍可再关掉）。
+扫描过程日志默认关闭（避免刷屏）。排障时**不用重刷固件**：打开上位机日志区、点"清空"左侧的"详细日志"按钮即可切换；也可以手动发 `{"cmd":"verbose","on":true}`。这个开关只控制 BLE 扫描高频日志，配对成功 / 失败等关键事件始终输出。如需改开机默认值，仍可在编译期定义 `BLEMIDI_SCAN_DEBUG=1`（运行时仍可再关掉）。
 
 ---
 
@@ -107,10 +107,10 @@
    如果之前连过，会显示：
 
    ```
-   [BLE] 按已学习地址回连 aa:bb:cc:dd:ee:ff
+   [BLE] 按已学习地址回配 aa:bb:cc:dd:ee:ff
    ```
 
-   连接/断开时也会输出相应事件。扫描细节默认不打印，按第 2 节打开 `BLEMIDI_SCAN_DEBUG` 可看到广播设备。
+   配对/断开时也会输出相应事件。扫描细节默认不打印，按第 2 节打开 `BLEMIDI_SCAN_DEBUG` 可看到广播设备。
 
 ---
 
@@ -124,9 +124,11 @@ USB 串口为 115200 8N1，每行一个 JSON，以 `\n` 结束。配置通常由
 | `{"cmd":"get"}`                                       | 读取 8 个按键的当前配置                                                            |
 | `{"cmd":"set","key":1,"cc":24,"value":0,"channel":1}` | 改单个按键：`key` 1..8，`cc` 0..127，`value` 0..127 或 255=切换型，`channel` 1..16 |
 | `{"cmd":"reset"}`                                     | 恢复默认按键表（写 NVS）                                                           |
+| `{"cmd":"reload"}`                                    | 重新从 NVS 载入按键表到运行时，立即生效；不重启、串口不断连                        |
 | `{"cmd":"verbose","on":true}`                         | 打开/关闭 BLE 扫描详细日志，`false` 关闭；立即生效，不重启、不写 NVS               |
-| `{"cmd":"factory"}`                                   | 清除已学习的 BLE 对端地址并立即重启（不动按键配置）                                |
-| `{"cmd":"reboot"}`                                    | 只重启，让刚写入的配置生效（不清 NVS）                                             |
+| `{"cmd":"forget"}`                                    | 忘记已学习 BLE 地址并立即重启（不动按键配置）                                      |
+| `{"cmd":"factory"}`                                   | 恢复出厂：清除学习地址 + 默认按键表，重启后生效                                    |
+| `{"cmd":"reboot"}`                                    | 纯重启，保留用于需要完整重启的场景（不清 NVS）                                     |
 
 应答形如 `{"ok":true,"cmd":"ping","product":"pocket-master-custom-control","version":"v0.1.0","verbose":false}`；`verbose` 反映当前详细日志开关状态。`set` 越界等错误会返回 `{"ok":false,"cmd":"set","error":"out of range"}`。
 
@@ -134,7 +136,7 @@ USB 串口为 115200 8N1，每行一个 JSON，以 `\n` 结束。配置通常由
 
 - BLE-MIDI 库自己的调试文本也打在同一个串口上。解析时只认以 `{` 开头且含 `ok` 字段的行。
 - 上位机必须用 `product == "pocket-master-custom-control"` 校验设备身份，避免误连到别的 ESP32 工程。
-- `set` / `reset` 只写 NVS，不会立刻改变运行时行为；写完要发 `reboot`（上位机保存/恢复默认时会自动发）。
+- `set` / `reset` 只写 NVS，运行时表要等 `reload` 才更新；上位机保存/恢复默认后会自动发 `reload`，无需重启和重新建连。`reboot` 命令仍保留，供需要完整重启的场景使用。
 
 默认按键表（CC / 值 / 通道）：
 
@@ -153,26 +155,26 @@ CC 22/23/24/25 支持长按连发（500 ms 后开始，每 200 ms 一次）；�
 
 ---
 
-## 6. 连接与运行状态
+## 6. 配对与运行状态
 
-- **首次启动**：NVS 里没有对端地址，按固定名称 `Pocket Master BLE` 扫描连接。这个名字在 `.ino` 里写死，不要改。
-- **之后启动**：连接成功后把对端 MAC 存进 NVS，下次按地址精确回连；30 秒连不上就清掉地址并重启，退回按名称搜索。
-- **清除地址**：长按 ERASE 引脚（GPIO5）3 秒，或由上位机发 `factory`。
+- **首次启动**：NVS 里没有对端地址，按固定名称 `Pocket Master BLE` 扫描配对。这个名字在 `.ino` 里写死，不要改。
+- **之后启动**：配对成功后把对端 MAC 存进 NVS，下次按地址精确回配；30 秒配不上就清掉地址并重启，退回按名称搜索。
+- **清除地址**：长按 ERASE 引脚（GPIO5）3 秒（同时重置按键配置），或在上位机点“清除配对信息”（发 `forget`，只清地址，按键配置不变）。需要连按键一起恢复默认时用 `factory`。
 - **空闲睡眠**：电池供电、不在充电、且最近 6 秒没有串口数据时，30 分钟无按键操作进入浅睡眠；任意按键唤醒后重启（配置保留）。充电中或上位机正在配置时不会睡。
 
 ---
 
 ## 7. 常见问题
 
-| 现象                                                         | 排查方向                                                                                                |
-| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------- |
-| 板型菜单里没有 AirM2M Core ESP32C3                           | 检查附加开发板网址与 esp32 支持包版本（4.0.0 已验证）                                                   |
-| 编译报 `NimBLEDevice has not been declared` 或回调签名不匹配 | 确认 NimBLE-Arduino 为 2.6.0 附近版本，且项目内的 `ble_midi_client.h` 没被删改                          |
-| 编译报找不到 `Arduino_JSON.h`                                | 装的是 `Arduino_JSON`（Arduino），不是 `ArduinoJson`（bblanchon）                                       |
-| 串口乱码 / 没有日志                                          | 波特率 115200；确认选的是 CH343P 的 COM 口，且 USB CDC On Boot 为 Disabled                              |
-| 搜不到 Pocket Master BLE                                     | 确认对端正在广播且名称完全一致；把 `BLEMIDI_SCAN_DEBUG` 打开看广播；地址过期时发 `factory` 退回按名搜索 |
-| 改完配置没生效                                               | `set`/`reset` 只写 NVS，需发 `reboot`；上位机正常会自动发                                               |
-| 上传一直 `Connecting...`                                     | 按住 BOOT 再上传，出现连接信息后松开                                                                    |
+| 现象                                                         | 排查方向                                                                                                     |
+| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
+| 板型菜单里没有 AirM2M Core ESP32C3                           | 检查附加开发板网址与 esp32 支持包版本（4.0.0 已验证）                                                        |
+| 编译报 `NimBLEDevice has not been declared` 或回调签名不匹配 | 确认 NimBLE-Arduino 为 2.6.0 附近版本，且项目内的 `ble_midi_client.h` 没被删改                               |
+| 编译报找不到 `Arduino_JSON.h`                                | 装的是 `Arduino_JSON`（Arduino），不是 `ArduinoJson`（bblanchon）                                            |
+| 串口乱码 / 没有日志                                          | 波特率 115200；确认选的是 CH343P 的 COM 口，且 USB CDC On Boot 为 Disabled                                   |
+| 搜不到 Pocket Master BLE                                     | 确认对端正在广播且名称完全一致；用上位机“详细日志”按钮打开扫描日志看广播；地址过期时发 `forget` 退回按名搜索 |
+| 改完配置没生效                                               | `set`/`reset` 只写 NVS，需发 `reload`；上位机正常会自动发                                                    |
+| 上传一直 `Connecting...`                                     | 按住 BOOT 再上传，出现连接信息后松开                                                                         |
 
 ---
 
@@ -182,11 +184,11 @@ CC 22/23/24/25 支持长按连发（500 ms 后开始，每 200 ms 一次）；�
 esp32c3-pocket-master-custom-control/
 ├── esp32c3-pocket-master-custom-control.ino  # 引脚/常量/默认按键表 + setup/loop
 ├── ble_midi_client.h                         # BLE-MIDI 客户端本地副本（适配 NimBLE 2.x）
-├── ble_app.h/.cpp                            # 连接状态、地址学习、回连超时、睡眠
+├── ble_app.h/.cpp                            # 配对状态、地址学习、回配超时、睡眠
 ├── ble_peer.h/.cpp                           # 对端地址 NVS 持久化 + 长按清除
 ├── config_serial.h/.cpp                      # 行式 JSON 配置协议
 ├── scan_log.h/.cpp                           # 扫描详细日志运行时开关
-├── keys.h/.cpp                               # 按键映射、去抖、长按连发
+├── keys.h/.cpp                               # 按键映射 NVS 读写/reload、去抖、长按连发
 ├── led.h/.cpp                                # LED 闪烁控制
 └── power.h/.cpp                              # 电量检测、充电状态、空闲睡眠
 ```

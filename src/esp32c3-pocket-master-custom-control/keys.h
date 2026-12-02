@@ -30,10 +30,10 @@ namespace Keys
   void setRepeat(const uint8_t *repeatCcs, uint8_t ccCount, uint32_t delayMs, uint32_t intervalMs);
 
   // 触发回调：按键被触发（按下沿或长按连发）时调用，参数为解析后的 CC / 值 / 通道。
-  // 返回 true 表示已实际发送；返回 false（例如 BLE 未连接）时“切换”型按键不会推进状态
+  // 返回 true 表示已实际发送；返回 false（例如 BLE 未配对）时“切换”型按键不会推进状态
   void setHandler(bool (*onControlChange)(uint8_t cc, uint8_t value, uint8_t channel));
 
-  // 每轮 loop() 调用一次；返回 true 表示本次有按键被触发（按下沿），供空闲睡眠计时
+  // 每轮 loop() 调用一次；返回 true 表示本次有按键触发（按下沿或长按连发），供空闲睡眠计时
   bool poll();
 
   // 当前生效的映射
@@ -45,5 +45,9 @@ namespace Keys
   void writeStored(const Mapping *in);
   void resetStored(); // 把默认表写回 NVS
   void eraseStored(); // 清除 NVS 中的映射（长按复位用）
+
+  // 重新从 NVS 载入映射表到运行时表，并复位“切换”型按键状态。
+  // 供串口协议 reload 命令使用：set/reset 写完 NVS 后无需重启即可生效。
+  bool reload();
 
 } // namespace Keys

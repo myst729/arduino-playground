@@ -1,4 +1,4 @@
-// ESP32-C3 BLE MIDI 控制端（主动连接 Pocket Master BLE）
+// ESP32-C3 BLE MIDI 控制端（主动配对 Pocket Master BLE）
 //
 // 本文件只保留：灵活配置（引脚 / 常量 / 默认按键表）+ 主体结构（setup / loop + BLE 胶水逻辑）。
 // 具体功能实现拆分在同目录各模块中：
@@ -7,11 +7,11 @@
 //   power.h/.cpp          电源管理（电量 / 充电检测 / 空闲浅睡眠）
 //   config_serial.h/.cpp  串口通信（行式 JSON 配置协议）
 //   ble_peer.h/.cpp       BLE 对端地址学习 / 持久化 + 长按清除
-//   ble_app.h/.cpp        BLE 连接状态 / 地址学习 / 回连超时 / 睡眠进入
+//   ble_app.h/.cpp        BLE 配对状态 / 地址学习 / 回配超时 / 睡眠进入
 //
 // 按键功能可配置：8 个按键各自保存 {CC 号, 值, 通道} 到 NVS，
 // 开机 setup() 读一次，loop() 查表调用 sendControlChange()。
-// 修改配置通过 USB 串口（行式 JSON），写入 NVS 后重启生效。
+// 修改配置通过 USB 串口（行式 JSON），写入 NVS 后发 reload 立即生效，无需重启。
 //
 // 串口走 UART0(GPIO20/21) → 板载 CH343P USB-UART 桥 → USB 口。
 // 合宙这块板上 GPIO18/19（ESP32-C3 原生 USB）悬空，
@@ -22,17 +22,21 @@
 //     {"cmd":"ping"}                                       探测设备
 //     {"cmd":"get"}                                        读配置
 //     {"cmd":"set","key":1,"cc":24,"value":0,"channel":1}  改单键（key=1..8, cc=0..127, value=0..127 或 255=切换, channel=1..16）
-//     {"cmd":"reset"}                                      恢复默认
+//     {"cmd":"reset"}                                      恢复默认（写 NVS）
+//     {"cmd":"reload"}                                     重新载入 NVS 按键表，立即生效（不重启、不断连）
+//     {"cmd":"forget"}                                     忘记已学习 BLE 地址并重启（按键配置不变）
+//     {"cmd":"factory"}                                    恢复出厂：清地址 + 默认按键表，重启生效
+//     {"cmd":"reboot"}                                     纯重启，保留用于需要完整重启的场景（不清 NVS）
 //     {"cmd":"verbose","on":true}                          开关 BLE 扫描详细日志（无需重启/重刷）
-//     {"cmd":"factory"}                                    清除已学习 BLE 地址并重启（按键配置不变）
-//     {"cmd":"reboot"}                                     纯重启，让新写入的配置生效（不清 NVS）
 //   设备 -> 上位机
-//     {"ok":true,"cmd":"ping","product":"pocket-master-custom-control","version":"v0.1.0","verbose":false}
+//     {"ok":true,"cmd":"ping","product":"pocket-master-custom-control","version":"v0.1.2","verbose":false}
 //     {"ok":true,"cmd":"get","keys":[{"key":1,"cc":24,"value":0,"channel":1}, ...]}
-//     {"ok":true,"cmd":"verbose","on":true}
+//     {"ok":false,"cmd":"set","error":"out of range"}
+//     {"ok":true,"cmd":"reload"}                           已重新载入按键配置
+//     {"ok":true,"cmd":"forget"}                           回包后设备立即重启
 //     {"ok":true,"cmd":"factory"}                          回包后设备立即重启
 //     {"ok":true,"cmd":"reboot"}                           回包后设备立即重启
-//     {"ok":false,"cmd":"set","error":"out of range"}
+//     {"ok":true,"cmd":"verbose","on":true}
 //   提示：BLE-MIDI 库自己的调试日志也会打在同一个串口上，那是纯文本行；
 //         上位机只需解析以 '{' 开头并且含 "ok" 字段的行。
 //         上位机必须校验 ping 响应里的 product == "pocket-master-custom-control"，
@@ -41,21 +45,21 @@
 #include <BLEMIDI_Transport.h>
 #include <driver/gpio.h>
 
-#include "ble_midi_client.h" // BLE-MIDI 客户端本地副本，适配 NimBLE 2.x；扫描/连接逻辑与详细日志开关
-#include "ble_app.h"         // BLE 连接状态、地址学习、回连超时、空闲睡眠的胶水逻辑
+#include "ble_midi_client.h" // BLE-MIDI 客户端本地副本，适配 NimBLE 2.x；扫描/配对逻辑与详细日志开关
+#include "ble_app.h"         // BLE 配对状态、地址学习、回配超时、空闲睡眠的胶水逻辑
 #include "led.h"             // 三颗 LED 的闪烁/熄灭控制（高电平点亮）
 #include "keys.h"            // 按键映射（CC/值/通道）、去抖与长按连发
 #include "power.h"           // 电池电压换算、充电检测与空闲浅睡眠
-#include "config_serial.h"   // USB 串口通信 JSON 配置协议：ping/get/set/reset/verbose/factory/reboot
+#include "config_serial.h"   // USB 串口 JSON 配置协议：ping/get/set/reset/reload/forget/factory/reboot/verbose
 #include "ble_peer.h"        // 已学习 BLE 对端地址的 NVS 持久化，以及 ERASE_PIN 长按清除
 
 // ============================ 灵活配置 ============================
 
 #define CONFIG_PRODUCT "pocket-master-custom-control"
-#define CONFIG_VERSION "v0.1.1"
+#define CONFIG_VERSION "v0.1.3"
 #define CONFIG_AUTHOR "Leo DENG"
 #define POCKET_MASTER_BLE "Pocket Master BLE" // device broadcast name, do not change!
-#define PEER_FALLBACK_MS 30000                // 按地址回连的超时；超时退回按名称搜索
+#define PEER_FALLBACK_MS 30000                // 按地址回配的超时；超时退回按名称搜索
 
 #define KEY_COUNT 8
 #define KEY1_PIN GPIO_NUM_7
@@ -86,7 +90,7 @@
 #define BATTERY_LED_PIN GPIO_NUM_0     // Low Power Indicator
 #define CHARGING_LED_INDEX 1           // ledPins 下标：充电状态
 #define CHARGING_LED_PIN GPIO_NUM_1    // Charging State Indicator
-#define CONNECTION_LED_INDEX 2         // ledPins 下标：BLE 连接状态
+#define CONNECTION_LED_INDEX 2         // ledPins 下标：BLE 配对状态
 #define CONNECTION_LED_PIN GPIO_NUM_12 // Bluetooth Connection Indicator
 #define LED_BLINK_MS 500               // 闪烁半周期 0.5s
 
@@ -118,7 +122,7 @@ const uint8_t REPEAT_CCS[] = {22, 23, 24, 25};
 uint32_t batteryReportTime = 0;
 unsigned long lastKeyActivityMs = 0; // 最近一次按键/充电/串口活动时间，用于空闲进入浅睡眠
 
-// MIDI 发送回调：交给 BleApp 在“已连接”时调用
+// MIDI 发送回调：交给 BleApp 在“已配对”时调用
 bool sendMidiCc(uint8_t cc, uint8_t value, uint8_t channel)
 {
   MIDI.sendControlChange(cc, value, channel);
@@ -158,7 +162,7 @@ void setup()
   batteryReportTime = millis() - BATTERY_REPORT_MS; // 让首轮 loop 立即测一次电量
 
   Leds::begin(ledPins, LED_COUNT, LED_BLINK_MS);
-  Leds::setBlink(CONNECTION_LED_INDEX, true); // 未连接前闪烁
+  Leds::setBlink(CONNECTION_LED_INDEX, true); // 未配对前闪烁
 
   BleApp::begin(sendMidiCc, CONNECTION_LED_INDEX, keyPins, KEY_COUNT, PEER_FALLBACK_MS);
 
@@ -167,13 +171,13 @@ void setup()
   // 清除引脚（替代原先库里的 BLEMIDI.configErasePin()）
   BlePeer::setErasePin(ERASE_PIN, ERASE_HOLD_MS);
 
-  // 有学习到的地址就按地址精确回连，否则按名称搜索
+  // 有学习到的地址就按地址精确回配，否则按名称搜索
   String peerAddr = BlePeer::loadAddress();
   if (peerAddr.length() > 0)
   {
     BLEMIDI.setName(peerAddr.c_str());
     BleApp::startPeerWatchdog();
-    Serial.printf("[BLE] 按已学习地址回连 %s\n", peerAddr.c_str());
+    Serial.printf("[BLE] 按已学习地址回配 %s\n", peerAddr.c_str());
   }
   else
   {

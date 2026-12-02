@@ -1,6 +1,6 @@
 #include "ble_app.h"
 
-// 本模块只用 NimBLEDevice 的静态方法（取已连接客户端、deinit 关射频）。
+// 本模块只用 NimBLEDevice 的静态方法（取已配对客户端、deinit 关射频）。
 // 必须与 ble_midi_client.h 一样直接包含 NimBLEDevice.h：
 // BLEMIDI_Transport.h 是纯模板、不会引入 NimBLE 声明。
 #include <NimBLEDevice.h>
@@ -59,14 +59,14 @@ namespace BleApp
   void onConnected()
   {
     sConnected = true;
-    Leds::setBlink(sConnectionLedIndex, false); // 已连接：熄灭，省电
+    Leds::setBlink(sConnectionLedIndex, false); // 已配对：熄灭，省电
     sPendingPeerLearn = true;                   // 交给 poll() 写 NVS，回调里不做重活
   }
 
   void onDisconnected()
   {
     sConnected = false;
-    Leds::setBlink(sConnectionLedIndex, true); // 未连接：闪烁提示
+    Leds::setBlink(sConnectionLedIndex, true); // 未配对：闪烁提示
   }
 
   void startPeerWatchdog()
@@ -77,7 +77,7 @@ namespace BleApp
 
   void poll()
   {
-    // 连接成功：把对端 MAC 记到 NVS，下次启动即可按地址精确回连
+    // 配对成功：把对端 MAC 记到 NVS，下次启动即可按地址精确回配
     if (sPendingPeerLearn)
     {
       sPendingPeerLearn = false;
@@ -93,7 +93,7 @@ namespace BleApp
       }
     }
 
-    // 已连上则解除超时监控
+    // 已配对则解除超时监控
     if (sPeerArmed && sConnected)
     {
       sPeerArmed = false;
@@ -107,10 +107,10 @@ namespace BleApp
       ESP.restart();
     }
 
-    // 按地址回连超时：地址可能已失效，清除后重启，退回按名称搜索
+    // 按地址回配超时：地址可能已失效，清除后重启，退回按名称搜索
     if (sPeerArmed && !sConnected && (long)(millis() - sPeerDeadlineMs) >= 0)
     {
-      Serial.println("[BLE] 按地址回连超时，清除地址并重启");
+      Serial.println("[BLE] 按地址回配超时，清除地址并重启");
       BlePeer::clearAddress();
       ESP.restart();
     }
@@ -122,7 +122,7 @@ namespace BleApp
     Serial.flush();
 
     Leds::allOff();                                   // 浅睡眠期间 GPIO 电平保持，先熄灯避免耗电
-    NimBLEDevice::deinit(true);                       // 睡眠会切断射频，连接本就保不住；显式关闭更省电
+    NimBLEDevice::deinit(true);                       // 睡眠会切断射频，配对本就保不住；显式关闭更省电
     Power::sleepUntilKeyPress(sWakePins, sWakeCount); // 阻塞直到按键，唤醒后重启（不返回）
   }
 

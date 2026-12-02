@@ -49,7 +49,7 @@ namespace Keys
     }
 
     // 触发第 index 个按键：解析“切换”型取值后交给回调；
-    // 若回调实际未发送（如 BLE 未连接），回滚“切换”状态，保证与对端所见一致
+    // 若回调实际未发送（如 BLE 未配对），回滚“切换”状态，保证与对端所见一致
     void trigger(uint8_t index, bool allowToggle)
     {
       Mapping m = sMapping[index];
@@ -151,6 +151,7 @@ namespace Keys
 
       sScan[i].repeatAt = now + sRepeatIntervalMs;
       trigger(i, false);
+      triggered = true; // 长按连发也是有效按键活动，需刷新空闲睡眠计时
     }
     return triggered;
   }
@@ -192,6 +193,20 @@ namespace Keys
     sPrefs.begin(kNvsNamespace, false);
     sPrefs.remove(kNvsKey);
     sPrefs.end();
+  }
+
+  bool reload()
+  {
+    Mapping tmp[kMaxCount];
+    if (!readStored(tmp))
+      return false;
+
+    memcpy(sMapping, tmp, sizeof(Mapping) * sCount);
+    // “切换”型状态与具体配置绑定，重新载入后回到初始态，与重启后的行为一致。
+    // 去抖/长按扫描状态保持不变，避免 reload 瞬间正在按下的键被误判为新的按下沿。
+    for (uint8_t i = 0; i < sCount; i++)
+      sToggle[i] = false;
+    return true;
   }
 
   void setRepeat(const uint8_t *repeatCcs, uint8_t ccCount, uint32_t delayMs, uint32_t intervalMs)

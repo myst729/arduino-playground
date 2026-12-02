@@ -6,14 +6,14 @@
 //
 // 地址学习流程：
 //   1) 首次启动：NVS 中没有地址 -> 按名称 "Pocket Master BLE" 搜索；
-//      连接成功后把对端 MAC 记进 NVS。
-//   2) 之后启动：NVS 中有地址 -> 直接按地址回连（比按名扫描更精确）。
-//   3) 按地址回连超时（见 PEER_FALLBACK_MS）：认为地址已失效，
+//      配对成功后把对端 MAC 记进 NVS。
+//   2) 之后启动：NVS 中有地址 -> 直接按地址回配（比按名扫描更精确）。
+//   3) 按地址回配超时（见 PEER_FALLBACK_MS）：认为地址已失效，
 //      清除 NVS 中的地址并重启，退回按名称搜索。
 //   4) 长按 ERASE_PIN 可手动清除已学习的地址。
 //
 // 本模块只负责 NVS 持久化与清除引脚检测，不依赖 BLE-MIDI 库；
-// 若要在 MIDI.begin() 之前指定连接目标，请配合 BLEMIDI.setName() 使用。
+// 若要在 MIDI.begin() 之前指定配对目标，请配合 BLEMIDI.setName() 使用。
 #pragma once
 
 #include <Arduino.h>
