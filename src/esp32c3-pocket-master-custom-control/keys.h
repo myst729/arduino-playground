@@ -1,7 +1,9 @@
 // 自定义按键：映射表（CC / 值 / 通道）持久化到 NVS + 按键扫描 / 去抖 / 长按连发
 //
-// 每个按键保存 {CC 号, 值, 通道}；值取 kToggleValue(255) 表示“切换”型，
-// 每次按下在 0 / 127 之间翻转，而不是发送固定值。
+// 每个按键保存 {CC 号, 值, 通道}；
+// cc 取 kDisabledCc(255) 表示“禁用”型，按下不发送任何 MIDI（合法 CC 为 0..127，255 是带外标记）；
+// 值取 kCycleValue(254) 表示“节奏型循环”型，每次触发依次发 0..kCycleCount-1，当前位置只记在运行时变量。
+// 值取 kToggleValue(255) 表示“切换”型，每次按下在 0 / 127 之间翻转；
 #pragma once
 
 #include <Arduino.h>
@@ -11,10 +13,19 @@ namespace Keys
 
   struct Mapping
   {
-    uint8_t cc;
+    uint8_t cc;      // 0..127；或 kDisabledCc 表示“禁用”型（按下不发送）
     uint8_t value;   // 0..127；或 kToggleValue 表示“切换”型
     uint8_t channel; // 1..16
   };
+
+  // cc 的特殊取值：该键禁用，按下不发送任何 MIDI。
+  // 与 value 的 kToggleValue 同为 255 但属于不同字段，互不冲突。
+  static const uint8_t kDisabledCc = 255;
+
+  // value 的特殊取值：节奏型循环（上位机 cc=94 的选项），每次触发依次发 0..kCycleCount-1。
+  // 当前位置只记在运行时变量，不写 NVS，开机 / reload 后都从第一个（0）重新开始。
+  static const uint8_t kCycleValue = 254;
+  static const uint8_t kCycleCount = 10;
 
   // value 的特殊取值：每次触发在 0 / 127 之间切换
   static const uint8_t kToggleValue = 255;
@@ -26,11 +37,11 @@ namespace Keys
   // 并初始化按键扫描（pins 共 count 个，按下为低电平，去抖 debounceMs 毫秒）
   void begin(const Mapping *defaults, uint8_t count, const uint8_t *pins, uint32_t debounceMs);
 
-  // 长按连发：只有 repeatCcs 内的 CC 会连发
+  // 长按连发：repeatCcs 内的 CC 以及“循环”型按键（value=kCycleValue）会连发
   void setRepeat(const uint8_t *repeatCcs, uint8_t ccCount, uint32_t delayMs, uint32_t intervalMs);
 
   // 触发回调：按键被触发（按下沿或长按连发）时调用，参数为解析后的 CC / 值 / 通道。
-  // 返回 true 表示已实际发送；返回 false（例如 BLE 未配对）时“切换”型按键不会推进状态
+  // 返回 true 表示已实际发送；返回 false（例如 BLE 未配对）时“切换”/“循环”型按键不会推进状态
   void setHandler(bool (*onControlChange)(uint8_t cc, uint8_t value, uint8_t channel));
 
   // 每轮 loop() 调用一次；返回 true 表示本次有按键触发（按下沿或长按连发），供空闲睡眠计时

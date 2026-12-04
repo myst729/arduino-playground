@@ -113,8 +113,9 @@ namespace ConfigSerial
         const int value = (int)req["value"];
         const int channel = (int)req["channel"];
 
-        if (key < 1 || key > count || cc < 0 || cc > 127 || value < 0 ||
-            (value > 127 && value != Keys::kToggleValue) || channel < 1 || channel > 16)
+        if (key < 1 || key > count || cc < 0 ||
+            (cc > 127 && cc != Keys::kDisabledCc) || value < 0 ||
+            (value > 127 && value != Keys::kCycleValue && value != Keys::kToggleValue) || channel < 1 || channel > 16)
         {
           replyError("set", "out of range");
           return;

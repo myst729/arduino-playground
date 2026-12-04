@@ -21,7 +21,7 @@
 //   上位机 -> 设备
 //     {"cmd":"ping"}                                       探测设备
 //     {"cmd":"get"}                                        读配置
-//     {"cmd":"set","key":1,"cc":24,"value":0,"channel":1}  改单键（key=1..8, cc=0..127, value=0..127 或 255=切换, channel=1..16）
+//     {"cmd":"set","key":1,"cc":24,"value":0,"channel":1}  改单键（key=1..8, cc=0..127 或 255=禁用, value=0..127 或 254=循环 / 255=切换, channel=1..16）
 //     {"cmd":"reset"}                                      恢复默认（写 NVS）
 //     {"cmd":"reload"}                                     重新载入 NVS 按键表，立即生效（不重启、不断连）
 //     {"cmd":"forget"}                                     忘记已学习 BLE 地址并重启（按键配置不变）
@@ -56,7 +56,7 @@
 // ============================ 灵活配置 ============================
 
 #define CONFIG_PRODUCT "pocket-master-custom-control"
-#define CONFIG_VERSION "v0.1.3"
+#define CONFIG_VERSION "v0.1.4"
 #define CONFIG_AUTHOR "Leo DENG"
 #define POCKET_MASTER_BLE "Pocket Master BLE" // device broadcast name, do not change!
 #define PEER_FALLBACK_MS 30000                // 按地址回配的超时；超时退回按名称搜索
@@ -115,6 +115,7 @@ const Keys::Mapping DEFAULT_KEYS[KEY_COUNT] = {
 };
 
 // 需要长按连发的 CC：预设组 -/+、预设 -/+
+// 注：“循环”型按键（value=254）不受此表限制，由 Keys 内部识别并天然连发
 const uint8_t REPEAT_CCS[] = {22, 23, 24, 25};
 
 // ============================ 运行状态 ============================

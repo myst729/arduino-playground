@@ -15,6 +15,7 @@ namespace Keys
 
     Mapping sMapping[kMaxCount];
     bool sToggle[kMaxCount] = {false}; // “切换”型按键当前状态
+    uint8_t sCycleIndex = 0;           // “循环”型按键当前发到节奏型的下标（0..kCycleCount-1），不写 NVS
     uint8_t sCount = 0;
 
     const Mapping *sDefaults = nullptr; // begin() 记录的默认表，resetStored() 用
@@ -48,23 +49,41 @@ namespace Keys
       return false;
     }
 
-    // 触发第 index 个按键：解析“切换”型取值后交给回调；
-    // 若回调实际未发送（如 BLE 未配对），回滚“切换”状态，保证与对端所见一致
+    // 触发第 index 个按键：解析“切换”/“循环”型取值后交给回调；
+    // 若回调实际未发送（如 BLE 未配对），回滚运行时状态，保证与对端所见一致。
+    // allowToggle 只约束“切换”型（按下沿翻转、连发不翻转）；“循环”型按下沿和连发都推进。
+    // “禁用”型（cc=kDisabledCc）在最前面短路，不发送、也不推进任何运行时状态。
     void trigger(uint8_t index, bool allowToggle)
     {
-      Mapping m = sMapping[index];
+      const Mapping original = sMapping[index];
+      if (original.cc == kDisabledCc)
+        return;
+
+      Mapping m = original;
       bool flipped = false;
-      if (allowToggle && m.value == kToggleValue)
+      bool cycled = false;
+      const uint8_t prevCycleIndex = sCycleIndex;
+
+      if (allowToggle && original.value == kToggleValue)
       {
         sToggle[index] = !sToggle[index];
         m.value = sToggle[index] ? 127 : 0;
         flipped = true;
       }
+      else if (original.value == kCycleValue)
+      {
+        m.value = sCycleIndex;
+        sCycleIndex = (sCycleIndex + 1) % kCycleCount;
+        cycled = true;
+      }
 
       const bool sent = sHandler && sHandler(m.cc, m.value, m.channel);
-      if (flipped && !sent)
+      if (!sent)
       {
-        sToggle[index] = !sToggle[index];
+        if (flipped)
+          sToggle[index] = !sToggle[index];
+        if (cycled)
+          sCycleIndex = prevCycleIndex;
       }
     }
 
@@ -90,7 +109,15 @@ namespace Keys
 
     for (uint8_t i = 0; i < sCount; i++)
     {
-      if (sMapping[i].value == kToggleValue)
+      if (sMapping[i].cc == kDisabledCc)
+      {
+        Serial.printf("[配置] KEY%u: 禁用 (CH %u)\n", i + 1, sMapping[i].channel);
+      }
+      else if (sMapping[i].value == kCycleValue)
+      {
+        Serial.printf("[配置] KEY%u: CC %u = 循环 (CH %u)\n", i + 1, sMapping[i].cc, sMapping[i].channel);
+      }
+      else if (sMapping[i].value == kToggleValue)
       {
         Serial.printf("[配置] KEY%u: CC %u = 切换 (CH %u)\n", i + 1, sMapping[i].cc, sMapping[i].channel);
       }
@@ -100,6 +127,7 @@ namespace Keys
       }
     }
 
+    sCycleIndex = 0; // 循环型：开机从第一个节奏型开始
     for (uint8_t i = 0; i < sCount; i++)
     {
       sToggle[i] = false;
@@ -141,10 +169,10 @@ namespace Keys
         continue;
       }
 
-      // 长按连发：仅对可连发的 CC 生效，且不用于“切换”型按键
-      if (!sScan[i].stable || sMapping[i].value == kToggleValue)
+      // 长按连发：可连发的 CC 或“循环”型按键才连发；“切换”型与“禁用”型不连发
+      if (!sScan[i].stable || sMapping[i].value == kToggleValue || sMapping[i].cc == kDisabledCc)
         continue;
-      if (!isRepeatable(sMapping[i].cc))
+      if (!isRepeatable(sMapping[i].cc) && sMapping[i].value != kCycleValue)
         continue;
       if ((long)(now - sScan[i].repeatAt) < 0)
         continue;
@@ -202,8 +230,10 @@ namespace Keys
       return false;
 
     memcpy(sMapping, tmp, sizeof(Mapping) * sCount);
+    // “循环”型同理归零（配置可能已变），从第一个节奏型重新开始。
     // “切换”型状态与具体配置绑定，重新载入后回到初始态，与重启后的行为一致。
     // 去抖/长按扫描状态保持不变，避免 reload 瞬间正在按下的键被误判为新的按下沿。
+    sCycleIndex = 0;
     for (uint8_t i = 0; i < sCount; i++)
       sToggle[i] = false;
     return true;
