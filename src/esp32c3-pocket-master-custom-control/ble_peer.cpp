@@ -86,7 +86,7 @@ namespace BlePeer
 
     sEraseDone = true;
     clearAddress();
-    Serial.println("[BLE] 已清除学习到的对端地址");
+    Serial.println("[蓝牙] 已清除学习到的对端地址");
     return true;
   }
 

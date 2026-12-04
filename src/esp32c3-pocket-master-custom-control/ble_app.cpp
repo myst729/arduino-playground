@@ -17,6 +17,7 @@ namespace BleApp
   {
 
     bool sConnected = false;
+    bool sEmulate = false;
     bool (*sSendCc)(uint8_t, uint8_t, uint8_t) = nullptr;
 
     uint8_t sConnectionLedIndex = 2;
@@ -47,11 +48,33 @@ namespace BleApp
     return sConnected;
   }
 
-  bool onKeyControlChange(uint8_t cc, uint8_t value, uint8_t channel)
+  void setEmulate(bool on)
   {
+    sEmulate = on;
+  }
+
+  bool isEmulate()
+  {
+    return sEmulate;
+  }
+
+  bool onKeyControlChange(uint8_t key, uint8_t cc, uint8_t value, uint8_t channel)
+  {
+    // 禁用键：不发送 MIDI（配对与否都不发），但两种情况下都打一条日志供核对。
+    // 禁用键是按键日志的唯一例外：普通键配对时正常发送、不打日志。
+    // 返回 false 让 Keys 回滚——禁用键本就没有推进状态，这里仅保持回调语义一致。
+    if (cc == Keys::kDisabledCc)
+    {
+      Serial.printf("[按键] KEY%u → 禁用，未发送\n", key);
+      return false;
+    }
+
     if (!sConnected || !sSendCc)
     {
-      return false; // 让 Keys 回滚“切换”型状态
+      // 未配对：按键效果只在上位机日志里可见（不占用 BLE 发送）。
+      Serial.printf("[按键] KEY%u → CC%u = %u (CH%u)\n", key, cc, value, channel);
+      // 模拟模式放行状态推进，未开启则让 Keys 回滚，保证与对端所见一致。
+      return sEmulate;
     }
     return sSendCc(cc, value, channel);
   }
@@ -88,7 +111,7 @@ namespace BleApp
         if (addr.length() > 0 && addr != BlePeer::loadAddress())
         {
           BlePeer::saveAddress(addr);
-          Serial.printf("[BLE] 已学习对端地址 %s\n", addr.c_str());
+          Serial.printf("[蓝牙] 已学习对端地址 %s\n", addr.c_str());
         }
       }
     }
@@ -102,7 +125,7 @@ namespace BleApp
     // 长按 ERASE_PIN：清除已学习的对端地址 + 重置按键配置，重启后按名称重新搜索
     if (BlePeer::pollErasePin())
     {
-      Serial.println("[配置] 长按复位：已清除对端地址并重置按键配置，重启后生效");
+      Serial.println("[存储] 长按复位：已清除对端地址并重置按键配置，重启后生效");
       Keys::eraseStored();
       ESP.restart();
     }
@@ -110,7 +133,7 @@ namespace BleApp
     // 按地址回配超时：地址可能已失效，清除后重启，退回按名称搜索
     if (sPeerArmed && !sConnected && (long)(millis() - sPeerDeadlineMs) >= 0)
     {
-      Serial.println("[BLE] 按地址回配超时，清除地址并重启");
+      Serial.println("[蓝牙] 按地址回配超时，清除地址并重启");
       BlePeer::clearAddress();
       ESP.restart();
     }

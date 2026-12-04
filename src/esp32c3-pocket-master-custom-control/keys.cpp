@@ -22,7 +22,7 @@ namespace Keys
     const uint8_t *sPins = nullptr;
     uint32_t sDebounceMs = 15;
 
-    bool (*sHandler)(uint8_t, uint8_t, uint8_t) = nullptr;
+    bool (*sHandler)(uint8_t, uint8_t, uint8_t, uint8_t) = nullptr;
 
     const uint8_t *sRepeatCcs = nullptr;
     uint8_t sRepeatCcCount = 0;
@@ -50,14 +50,20 @@ namespace Keys
     }
 
     // 触发第 index 个按键：解析“切换”/“循环”型取值后交给回调；
-    // 若回调实际未发送（如 BLE 未配对），回滚运行时状态，保证与对端所见一致。
+    // 若回调返回 false（BLE 未配对且 emulate 关闭），回滚运行时状态，保证与对端所见一致。
+    // emulate 开启时回调即使未真正发送也返回 true，让状态照常推进，便于在上位机验证序列。
     // allowToggle 只约束“切换”型（按下沿翻转、连发不翻转）；“循环”型按下沿和连发都推进。
-    // “禁用”型（cc=kDisabledCc）在最前面短路，不发送、也不推进任何运行时状态。
+    // “禁用”型（cc=kDisabledCc）在最前面短路，不发送、也不推进任何运行时状态；
+    // 但仍过一次回调，让未配对时能在日志里看到这个键被按下（回调不会发送）。
     void trigger(uint8_t index, bool allowToggle)
     {
       const Mapping original = sMapping[index];
       if (original.cc == kDisabledCc)
+      {
+        if (sHandler)
+          sHandler(index + 1, original.cc, original.value, original.channel);
         return;
+      }
 
       Mapping m = original;
       bool flipped = false;
@@ -77,7 +83,7 @@ namespace Keys
         cycled = true;
       }
 
-      const bool sent = sHandler && sHandler(m.cc, m.value, m.channel);
+      const bool sent = sHandler && sHandler(index + 1, m.cc, m.value, m.channel);
       if (!sent)
       {
         if (flipped)
@@ -98,32 +104,32 @@ namespace Keys
 
     if (readStored(sMapping))
     {
-      Serial.println("[配置] 已从 NVS 读取按键配置");
+      Serial.println("[存储] 已从 NVS 读取按键配置");
     }
     else
     {
       memcpy(sMapping, sDefaults, sizeof(Mapping) * sCount);
       writeStored(sMapping);
-      Serial.println("[配置] NVS 无有效配置，已写入默认值");
+      Serial.println("[存储] NVS 无有效配置，已写入默认值");
     }
 
     for (uint8_t i = 0; i < sCount; i++)
     {
       if (sMapping[i].cc == kDisabledCc)
       {
-        Serial.printf("[配置] KEY%u: 禁用 (CH %u)\n", i + 1, sMapping[i].channel);
+        Serial.printf("[存储] KEY%u: 禁用 (CH %u)\n", i + 1, sMapping[i].channel);
       }
       else if (sMapping[i].value == kCycleValue)
       {
-        Serial.printf("[配置] KEY%u: CC %u = 循环 (CH %u)\n", i + 1, sMapping[i].cc, sMapping[i].channel);
+        Serial.printf("[存储] KEY%u: CC %u = 循环 (CH %u)\n", i + 1, sMapping[i].cc, sMapping[i].channel);
       }
       else if (sMapping[i].value == kToggleValue)
       {
-        Serial.printf("[配置] KEY%u: CC %u = 切换 (CH %u)\n", i + 1, sMapping[i].cc, sMapping[i].channel);
+        Serial.printf("[存储] KEY%u: CC %u = 切换 (CH %u)\n", i + 1, sMapping[i].cc, sMapping[i].channel);
       }
       else
       {
-        Serial.printf("[配置] KEY%u: CC %u = %u (CH %u)\n", i + 1, sMapping[i].cc, sMapping[i].value, sMapping[i].channel);
+        Serial.printf("[存储] KEY%u: CC %u = %u (CH %u)\n", i + 1, sMapping[i].cc, sMapping[i].value, sMapping[i].channel);
       }
     }
 
@@ -247,7 +253,7 @@ namespace Keys
     sRepeatIntervalMs = intervalMs;
   }
 
-  void setHandler(bool (*onControlChange)(uint8_t, uint8_t, uint8_t))
+  void setHandler(bool (*onControlChange)(uint8_t, uint8_t, uint8_t, uint8_t))
   {
     sHandler = onControlChange;
   }

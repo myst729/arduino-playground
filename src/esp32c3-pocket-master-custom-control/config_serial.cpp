@@ -6,6 +6,7 @@
 
 #include <Arduino_JSON.h>
 
+#include "ble_app.h"
 #include "ble_peer.h"
 #include "keys.h"
 #include "scan_log.h"
@@ -84,6 +85,7 @@ namespace ConfigSerial
         root["version"] = sVersion;
         root["author"] = sAuthor;
         root["verbose"] = ScanLog::enabled();
+        root["emulate"] = BleApp::isEmulate();
         Serial.println(JSON.stringify(root));
         return;
       }
@@ -132,7 +134,7 @@ namespace ConfigSerial
         tmp[key - 1].channel = (uint8_t)channel;
         Keys::writeStored(tmp);
 
-        Serial.printf("[配置] KEY%d 已写入 NVS\n", key);
+        Serial.printf("[存储] KEY%d 已写入 NVS\n", key);
         replyKeys("set", tmp, count); // 回显整表，上位机无需再 get
         return;
       }
@@ -140,7 +142,7 @@ namespace ConfigSerial
       if (strcmp(cmd, "reset") == 0)
       {
         Keys::resetStored();
-        Serial.println("[配置] 已恢复默认配置（写入 NVS）");
+        Serial.println("[存储] 已恢复默认配置（写入 NVS）");
 
         Keys::Mapping tmp[Keys::kMaxCount];
         Keys::readStored(tmp);
@@ -156,7 +158,7 @@ namespace ConfigSerial
           replyError("reload", "no stored config");
           return;
         }
-        Serial.println("[配置] 已从 NVS 重新载入按键配置，立即生效");
+        Serial.println("[存储] 已从 NVS 重新载入按键配置，立即生效");
 
         JSONVar root;
         root["ok"] = true;
@@ -176,11 +178,28 @@ namespace ConfigSerial
         }
         const bool on = (bool)req["on"];
         ScanLog::setEnabled(on);
-        Serial.printf("[配置] 扫描详细日志已%s\n", on ? "打开" : "关闭");
+        Serial.printf("[串口] 扫描详细日志已%s\n", on ? "打开" : "关闭");
 
         JSONVar root;
         root["ok"] = true;
         root["cmd"] = "verbose";
+        root["on"] = on;
+        Serial.println(JSON.stringify(root));
+        return;
+      }
+
+      // 模拟模式（运行时，不写 NVS）：未配对时按键仍打印效果日志，
+      // 且让“切换/循环”状态继续推进，便于未接 PM 时在上位机验证按键配置。
+      // 不传 on 则取反切换，传 on 则显式设置。重启后复位为关闭。
+      if (strcmp(cmd, "emulate") == 0)
+      {
+        const bool on = req.hasOwnProperty("on") ? (bool)req["on"] : !BleApp::isEmulate();
+        BleApp::setEmulate(on);
+        Serial.printf("[串口] 按键模拟已%s\n", on ? "打开" : "关闭");
+
+        JSONVar root;
+        root["ok"] = true;
+        root["cmd"] = "emulate";
         root["on"] = on;
         Serial.println(JSON.stringify(root));
         return;
@@ -191,7 +210,7 @@ namespace ConfigSerial
       if (strcmp(cmd, "forget") == 0)
       {
         BlePeer::clearAddress();
-        Serial.println("[配置] 已清除学习地址，即将重启");
+        Serial.println("[存储] 已清除学习地址，即将重启");
 
         JSONVar root;
         root["ok"] = true;
@@ -208,7 +227,7 @@ namespace ConfigSerial
       {
         BlePeer::clearAddress();
         Keys::resetStored();
-        Serial.println("[配置] 已恢复出厂设置（清除学习地址 + 默认按键表），即将重启");
+        Serial.println("[存储] 已恢复出厂设置（清除学习地址 + 默认按键表），即将重启");
 
         JSONVar root;
         root["ok"] = true;

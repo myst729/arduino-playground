@@ -28,8 +28,9 @@
 //     {"cmd":"factory"}                                    恢复出厂：清地址 + 默认按键表，重启生效
 //     {"cmd":"reboot"}                                     纯重启，保留用于需要完整重启的场景（不清 NVS）
 //     {"cmd":"verbose","on":true}                          开关 BLE 扫描详细日志（无需重启/重刷）
+//     {"cmd":"emulate","on":true}                          开关按键模拟（未配对时打日志+推进状态，无需重启；不传 on 则取反）
 //   设备 -> 上位机
-//     {"ok":true,"cmd":"ping","product":"pocket-master-custom-control","version":"v0.1.2","verbose":false}
+//     {"ok":true,"cmd":"ping","product":"pocket-master-custom-control","version":"v0.1.2","verbose":false,"emulate":false}
 //     {"ok":true,"cmd":"get","keys":[{"key":1,"cc":24,"value":0,"channel":1}, ...]}
 //     {"ok":false,"cmd":"set","error":"out of range"}
 //     {"ok":true,"cmd":"reload"}                           已重新载入按键配置
@@ -37,6 +38,7 @@
 //     {"ok":true,"cmd":"factory"}                          回包后设备立即重启
 //     {"ok":true,"cmd":"reboot"}                           回包后设备立即重启
 //     {"ok":true,"cmd":"verbose","on":true}
+//     {"ok":true,"cmd":"emulate","on":true}
 //   提示：BLE-MIDI 库自己的调试日志也会打在同一个串口上，那是纯文本行；
 //         上位机只需解析以 '{' 开头并且含 "ok" 字段的行。
 //         上位机必须校验 ping 响应里的 product == "pocket-master-custom-control"，
@@ -50,13 +52,13 @@
 #include "led.h"             // 三颗 LED 的闪烁/熄灭控制（高电平点亮）
 #include "keys.h"            // 按键映射（CC/值/通道）、去抖与长按连发
 #include "power.h"           // 电池电压换算、充电检测与空闲浅睡眠
-#include "config_serial.h"   // USB 串口 JSON 配置协议：ping/get/set/reset/reload/forget/factory/reboot/verbose
+#include "config_serial.h"   // USB 串口 JSON 配置协议：ping/get/set/reset/reload/forget/factory/reboot/verbose/emulate
 #include "ble_peer.h"        // 已学习 BLE 对端地址的 NVS 持久化，以及 ERASE_PIN 长按清除
 
 // ============================ 灵活配置 ============================
 
 #define CONFIG_PRODUCT "pocket-master-custom-control"
-#define CONFIG_VERSION "v0.1.4"
+#define CONFIG_VERSION "v0.1.6"
 #define CONFIG_AUTHOR "Leo DENG"
 #define POCKET_MASTER_BLE "Pocket Master BLE" // device broadcast name, do not change!
 #define PEER_FALLBACK_MS 30000                // 按地址回配的超时；超时退回按名称搜索
@@ -152,6 +154,10 @@ void setup()
 {
   Serial.begin(115200);
 
+  // 固件 banner 最先打印：打开串口会使 ESP32 复位，这些启动日志先于上位机的 ping 校验到达。
+  // 放在按键初始化之前，让固件日志本身就是“固件信息 → 按键配置 → BLE”的顺序。
+  ConfigSerial::begin(CONFIG_PRODUCT, CONFIG_VERSION, CONFIG_AUTHOR);
+
   // 先设连发参数再 begin()：begin() 里会按 sRepeatDelayMs 初始化首次连发时刻，
   // 顺序反了会用默认 500ms，而不是 REPEAT_DELAY_MS 的配置值。
   Keys::setRepeat(REPEAT_CCS, (uint8_t)(sizeof(REPEAT_CCS) / sizeof(REPEAT_CCS[0])), REPEAT_DELAY_MS, REPEAT_INTERVAL_MS);
@@ -167,8 +173,6 @@ void setup()
 
   BleApp::begin(sendMidiCc, CONNECTION_LED_INDEX, keyPins, KEY_COUNT, PEER_FALLBACK_MS);
 
-  ConfigSerial::begin(CONFIG_PRODUCT, CONFIG_VERSION, CONFIG_AUTHOR);
-
   // 清除引脚（替代原先库里的 BLEMIDI.configErasePin()）
   BlePeer::setErasePin(ERASE_PIN, ERASE_HOLD_MS);
 
@@ -178,12 +182,12 @@ void setup()
   {
     BLEMIDI.setName(peerAddr.c_str());
     BleApp::startPeerWatchdog();
-    Serial.printf("[BLE] 按已学习地址回配 %s\n", peerAddr.c_str());
+    Serial.printf("[蓝牙] 按已学习地址回配 %s\n", peerAddr.c_str());
   }
   else
   {
     BLEMIDI.setName(POCKET_MASTER_BLE);
-    Serial.printf("[BLE] 按名称搜索 %s\n", POCKET_MASTER_BLE);
+    Serial.printf("[蓝牙] 按名称搜索 %s\n", POCKET_MASTER_BLE);
   }
 
   BLEMIDI.setHandleConnected(BleApp::onConnected);

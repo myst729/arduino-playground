@@ -40,9 +40,11 @@ namespace Keys
   // 长按连发：repeatCcs 内的 CC 以及“循环”型按键（value=kCycleValue）会连发
   void setRepeat(const uint8_t *repeatCcs, uint8_t ccCount, uint32_t delayMs, uint32_t intervalMs);
 
-  // 触发回调：按键被触发（按下沿或长按连发）时调用，参数为解析后的 CC / 值 / 通道。
-  // 返回 true 表示已实际发送；返回 false（例如 BLE 未配对）时“切换”/“循环”型按键不会推进状态
-  void setHandler(bool (*onControlChange)(uint8_t cc, uint8_t value, uint8_t channel));
+  // 触发回调：按键被触发（按下沿或长按连发）时调用，key 为 1..8 的按键号，
+  // 其余参数为解析后的 CC / 值 / 通道（key 供回调写日志用）。
+  // “禁用”键（cc=kDisabledCc）也会过一次回调，仅供未配对时打印日志，回调不会发送。
+  // 返回 true 表示已实际发送；返回 false（例如 BLE 未配对或 emulate 关闭）时“切换”/“循环”型按键不会推进状态
+  void setHandler(bool (*onControlChange)(uint8_t key, uint8_t cc, uint8_t value, uint8_t channel));
 
   // 每轮 loop() 调用一次；返回 true 表示本次有按键触发（按下沿或长按连发），供空闲睡眠计时
   bool poll();

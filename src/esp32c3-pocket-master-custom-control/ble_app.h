@@ -25,7 +25,12 @@ namespace BleApp
   // 供 BLEMIDI 注册的配对/断开回调；也供 Keys 注册按键触发回调
   void onConnected();
   void onDisconnected();
-  bool onKeyControlChange(uint8_t cc, uint8_t value, uint8_t channel);
+  bool onKeyControlChange(uint8_t key, uint8_t cc, uint8_t value, uint8_t channel);
+
+  // 模拟模式（运行时开关，重启复位）：未配对时按键照常打印日志，
+  // 且让“切换/循环”状态继续推进，便于未接 PM 时在上位机验证按键效果。
+  void setEmulate(bool on);
+  bool isEmulate();
 
   // 每轮 loop() 调用一次：地址学习 / 回配超时 / 长按 ERASE_PIN
   void poll();
