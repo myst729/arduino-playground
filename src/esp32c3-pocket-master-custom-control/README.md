@@ -141,11 +141,14 @@ USB 串口为 115200 8N1，每行一个 JSON，以 `\n` 结束。配置通常由
 | `{"cmd":"reload"}`                                    | 重新从 NVS 载入按键表到运行时，立即生效；不重启、串口不断连                                                       |
 | `{"cmd":"verbose","on":true}`                         | 打开/关闭 BLE 扫描详细日志，`false` 关闭；立即生效，不重启、不写 NVS                                              |
 | `{"cmd":"emulate","on":true}`                         | 打开/关闭按键模拟；省略 `on` 则取反切换。未配对时打按键日志并推进状态；不重启、不写 NVS                           |
+| `{"cmd":"power"}`                                     | 调试：即时采样电池电压（mV）与电量百分比；只读，不写 NVS、不改运行时状态                                        |
 | `{"cmd":"forget"}`                                    | 忘记已学习 BLE 地址并立即重启（不动按键配置）                                                                     |
 | `{"cmd":"factory"}`                                   | 恢复出厂：清除学习地址 + 默认按键表，重启后生效                                                                   |
 | `{"cmd":"reboot"}`                                    | 纯重启，保留用于需要完整重启的场景（不清 NVS）                                                                    |
 
-应答形如 `{"ok":true,"cmd":"ping","product":"pocket-master-custom-control","version":"v0.2.0","verbose":false,"emulate":false}`；`verbose` / `emulate` 反映当前两个运行时开关的状态。`set` 越界等错误会返回 `{"ok":false,"cmd":"set","error":"out of range"}`。
+应答形如 `{"ok":true,"cmd":"ping","product":"pocket-master-custom-control","version":"v0.2.1","verbose":false,"emulate":false}`；`verbose` / `emulate` 反映当前两个运行时开关的状态。`set` 越界等错误会返回 `{"ok":false,"cmd":"set","error":"out of range"}`。
+
+`power` 应答形如 `{"ok":true,"cmd":"power","milliVolts":4000,"percent":80}`：`milliVolts` 是即时采样的电池电压（单位 mV），`percent` 是按 18650 电压曲线换算的电量百分比（0～100，仅供参考）。它只用于调试，上位机 UI 没有按钮，可通过串口监视器或 DevTools 的 `window.__pocketDebug.send("power")` 调用。
 
 两个注意点：
 

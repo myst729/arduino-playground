@@ -9,6 +9,7 @@
 #include "ble_app.h"
 #include "ble_peer.h"
 #include "keys.h"
+#include "power.h"
 #include "scan_log.h"
 
 namespace ConfigSerial
@@ -201,6 +202,19 @@ namespace ConfigSerial
         root["ok"] = true;
         root["cmd"] = "emulate";
         root["on"] = on;
+        Serial.println(JSON.stringify(root));
+        return;
+      }
+
+      // 调试用：即时采样电池电压（mV）与电量百分比。只读，不写 NVS、不改运行时状态。
+      if (strcmp(cmd, "power") == 0)
+      {
+        const uint32_t milliVolts = Power::readMilliVolts();
+        JSONVar root;
+        root["ok"] = true;
+        root["cmd"] = "power";
+        root["milliVolts"] = (int)milliVolts;
+        root["percent"] = (int)Power::voltageToPercent(milliVolts);
         Serial.println(JSON.stringify(root));
         return;
       }

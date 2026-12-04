@@ -29,6 +29,7 @@
 //     {"cmd":"reboot"}                                     纯重启，保留用于需要完整重启的场景（不清 NVS）
 //     {"cmd":"verbose","on":true}                          开关 BLE 扫描详细日志（无需重启/重刷）
 //     {"cmd":"emulate","on":true}                          开关按键模拟（未配对时打日志+推进状态，无需重启；不传 on 则取反）
+//     {"cmd":"power"}                                      调试：读取电池电压（mV）与电量百分比
 //   设备 -> 上位机
 //     {"ok":true,"cmd":"ping","product":"pocket-master-custom-control","version":"v0.1.2","verbose":false,"emulate":false}
 //     {"ok":true,"cmd":"get","keys":[{"key":1,"cc":24,"value":0,"channel":1}, ...]}
@@ -39,6 +40,7 @@
 //     {"ok":true,"cmd":"reboot"}                           回包后设备立即重启
 //     {"ok":true,"cmd":"verbose","on":true}
 //     {"ok":true,"cmd":"emulate","on":true}
+//     {"ok":true,"cmd":"power","milliVolts":4000,"percent":80}
 //   提示：BLE-MIDI 库自己的调试日志也会打在同一个串口上，那是纯文本行；
 //         上位机只需解析以 '{' 开头并且含 "ok" 字段的行。
 //         上位机必须校验 ping 响应里的 product == "pocket-master-custom-control"，
@@ -52,13 +54,13 @@
 #include "led.h"             // 三颗 LED 的闪烁/熄灭控制（高电平点亮）
 #include "keys.h"            // 按键映射（CC/值/通道）、去抖与长按连发
 #include "power.h"           // 电池电压换算、充电检测与空闲浅睡眠
-#include "config_serial.h"   // USB 串口 JSON 配置协议：ping/get/set/reset/reload/forget/factory/reboot/verbose/emulate
+#include "config_serial.h"   // USB 串口 JSON 配置协议：ping/get/set/reset/reload/forget/factory/reboot/verbose/emulate/power
 #include "ble_peer.h"        // 已学习 BLE 对端地址的 NVS 持久化，以及 ERASE_PIN 长按清除
 
 // ============================ 灵活配置 ============================
 
 #define CONFIG_PRODUCT "pocket-master-custom-control"
-#define CONFIG_VERSION "v0.2.0"
+#define CONFIG_VERSION "v0.2.1"
 #define CONFIG_AUTHOR "Leo DENG"
 #define POCKET_MASTER_BLE "Pocket Master BLE" // device broadcast name, do not change!
 #define PEER_FALLBACK_MS 30000                // 按地址回配的超时；超时退回按名称搜索

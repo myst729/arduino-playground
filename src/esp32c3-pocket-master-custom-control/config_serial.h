@@ -1,4 +1,4 @@
-// 串口通信：USB 串口上的行式 JSON 配置协议（ping / get / set / reset / reload / verbose / forget / factory / reboot）
+// 串口通信：USB 串口上的行式 JSON 配置协议（ping / get / set / reset / reload / verbose / emulate / power / forget / factory / reboot）
 //
 // 每行一个 JSON，以 '\n' 结束。上位机需校验 ping 响应里的 product，
 // 以免误连到其他 ESP32 项目。
