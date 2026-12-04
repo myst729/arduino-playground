@@ -206,7 +206,6 @@ void loop()
     lastKeyActivityMs = millis(); // 有按键操作，重置空闲计时
   }
   updatePowerStatus();
-  Leds::poll();
   BleApp::poll();
 
   // 只在电池供电（非充电、且无上位机串口活动）时计空闲睡眠。

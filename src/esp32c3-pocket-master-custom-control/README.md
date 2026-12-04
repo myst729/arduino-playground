@@ -141,7 +141,7 @@ USB 串口为 115200 8N1，每行一个 JSON，以 `\n` 结束。配置通常由
 | `{"cmd":"reload"}`                                    | 重新从 NVS 载入按键表到运行时，立即生效；不重启、串口不断连                                                       |
 | `{"cmd":"verbose","on":true}`                         | 打开/关闭 BLE 扫描详细日志，`false` 关闭；立即生效，不重启、不写 NVS                                              |
 | `{"cmd":"emulate","on":true}`                         | 打开/关闭按键模拟；省略 `on` 则取反切换。未配对时打按键日志并推进状态；不重启、不写 NVS                           |
-| `{"cmd":"power"}`                                     | 调试：即时采样电池电压（mV）与电量百分比；只读，不写 NVS、不改运行时状态                                        |
+| `{"cmd":"power"}`                                     | 调试：即时采样电池电压（mV）与电量百分比；只读，不写 NVS、不改运行时状态                                          |
 | `{"cmd":"forget"}`                                    | 忘记已学习 BLE 地址并立即重启（不动按键配置）                                                                     |
 | `{"cmd":"factory"}`                                   | 恢复出厂：清除学习地址 + 默认按键表，重启后生效                                                                   |
 | `{"cmd":"reboot"}`                                    | 纯重启，保留用于需要完整重启的场景（不清 NVS）                                                                    |
@@ -218,7 +218,7 @@ esp32c3-pocket-master-custom-control/
 ├── ble_peer.h/.cpp                           # 对端地址 NVS 持久化 + 长按清除
 ├── config_serial.h/.cpp                      # 行式 JSON 配置协议
 ├── keys.h/.cpp                               # 按键映射 NVS 读写/reload、去抖、长按连发
-├── led.h/.cpp                                # LED 闪烁控制
+├── led.h/.cpp                                # LED 闪烁控制（Ticker 统一相位，状态切换立即生效）
 ├── power.h/.cpp                              # 电量检测、充电状态、空闲睡眠
 └── scan_log.h/.cpp                           # 扫描详细日志运行时开关
 ```
