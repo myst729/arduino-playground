@@ -58,7 +58,7 @@
 // ============================ 灵活配置 ============================
 
 #define CONFIG_PRODUCT "pocket-master-custom-control"
-#define CONFIG_VERSION "v0.1.6"
+#define CONFIG_VERSION "v0.2.0"
 #define CONFIG_AUTHOR "Leo DENG"
 #define POCKET_MASTER_BLE "Pocket Master BLE" // device broadcast name, do not change!
 #define PEER_FALLBACK_MS 30000                // 按地址回配的超时；超时退回按名称搜索
@@ -106,14 +106,14 @@ const uint8_t keyPins[KEY_COUNT] = {KEY1_PIN, KEY2_PIN, KEY3_PIN, KEY4_PIN, KEY5
 
 // 默认按键映射（value = Keys::kToggleValue 表示“切换”型）
 const Keys::Mapping DEFAULT_KEYS[KEY_COUNT] = {
-    {24, 0, 1},   // KEY1  Preset -
-    {25, 0, 1},   // KEY2  Preset +
-    {58, 0, 1},   // KEY3  Tuner GUI Off
-    {58, 127, 1}, // KEY4  Tuner GUI On
-    {92, 0, 1},   // KEY5  Drum GUI Off
-    {92, 127, 1}, // KEY6  Drum GUI On
-    {93, 0, 1},   // KEY7  Drum Stop
-    {93, 127, 1}, // KEY8  Drum Play
+    {24, 0, 1},   // KEY1: Preset -
+    {25, 0, 1},   // KEY2: Preset +
+    {92, 255, 1}, // KEY3: Drum GUI on/off
+    {93, 255, 1}, // KEY4: Drum play/stop
+    {22, 0, 1},   // KEY5: Preset Band -
+    {23, 0, 1},   // KEY6: Preset Band -
+    {58, 255, 1}, // KEY7: Tuner GUI on/off
+    {94, 254, 1}, // KEY8: Drum Beat cycle
 };
 
 // 需要长按连发的 CC：预设组 -/+、预设 -/+

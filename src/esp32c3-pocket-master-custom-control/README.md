@@ -4,6 +4,20 @@
 
 - 上位机在线地址：[https://myst729.github.io/pocket-master-custom-control/](https://myst729.github.io/pocket-master-custom-control/)
 
+## 目录
+
+- [1. 硬件与板型](#1-硬件与板型)
+  - [引脚定义（都在 `.ino` 顶部，按实际硬件改宏即可）](#引脚定义都在-ino-顶部按实际硬件改宏即可)
+- [2. 开发环境依赖](#2-开发环境依赖)
+  - [2.1 开发板支持包](#21-开发板支持包)
+  - [2.2 库（`工具 → 管理库`）](#22-库工具--管理库)
+- [3. 开发板设置（Arduino IDE 的"工具"菜单）](#3-开发板设置arduino-ide-的工具菜单)
+- [4. 编译与烧录](#4-编译与烧录)
+- [5. 串口配置协议（手动调试用）](#5-串口配置协议手动调试用)
+- [6. 配对与运行状态](#6-配对与运行状态)
+- [7. 常见问题](#7-常见问题)
+- [8. 目录结构](#8-目录结构)
+
 ---
 
 ## 1. 硬件与板型
@@ -131,7 +145,7 @@ USB 串口为 115200 8N1，每行一个 JSON，以 `\n` 结束。配置通常由
 | `{"cmd":"factory"}`                                   | 恢复出厂：清除学习地址 + 默认按键表，重启后生效                                                                   |
 | `{"cmd":"reboot"}`                                    | 纯重启，保留用于需要完整重启的场景（不清 NVS）                                                                    |
 
-应答形如 `{"ok":true,"cmd":"ping","product":"pocket-master-custom-control","version":"v0.1.0","verbose":false,"emulate":false}`；`verbose` / `emulate` 反映当前两个运行时开关的状态。`set` 越界等错误会返回 `{"ok":false,"cmd":"set","error":"out of range"}`。
+应答形如 `{"ok":true,"cmd":"ping","product":"pocket-master-custom-control","version":"v0.2.0","verbose":false,"emulate":false}`；`verbose` / `emulate` 反映当前两个运行时开关的状态。`set` 越界等错误会返回 `{"ok":false,"cmd":"set","error":"out of range"}`。
 
 两个注意点：
 
@@ -194,15 +208,16 @@ CC 22/23/24/25 支持长按连发（500 ms 后开始，每 200 ms 一次）；�
 
 ```
 esp32c3-pocket-master-custom-control/
-├── esp32c3-pocket-master-custom-control.ino  # 引脚/常量/默认按键表 + setup/loop
+├── README.md                                 # 本文件：协议说明、编译烧录、常见问题
+├── esp32c3-pocket-master-custom-control.ino  # 引脚/常量/默认按键表 + setup/loop + BLE 胶水逻辑
 ├── ble_midi_client.h                         # BLE-MIDI 客户端本地副本（适配 NimBLE 2.x）
-├── ble_app.h/.cpp                            # 配对状态、地址学习、回配超时、睡眠
+├── ble_app.h/.cpp                            # 配对状态、地址学习、回配超时、睡眠、按键模拟状态
 ├── ble_peer.h/.cpp                           # 对端地址 NVS 持久化 + 长按清除
 ├── config_serial.h/.cpp                      # 行式 JSON 配置协议
-├── scan_log.h/.cpp                           # 扫描详细日志运行时开关
 ├── keys.h/.cpp                               # 按键映射 NVS 读写/reload、去抖、长按连发
 ├── led.h/.cpp                                # LED 闪烁控制
-└── power.h/.cpp                              # 电量检测、充电状态、空闲睡眠
+├── power.h/.cpp                              # 电量检测、充电状态、空闲睡眠
+└── scan_log.h/.cpp                           # 扫描详细日志运行时开关
 ```
 
 各模块通过 `.ino` 顶部的宏和 `begin()` 注入参数配置，改硬件时优先改 `.ino`，通常不需要动模块内部。
